@@ -1,0 +1,48 @@
+name: Build FishCam IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Compilar FishCam.ipa (iOS)
+    runs-on: macos-15
+
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Instalar XcodeGen
+        run: brew install xcodegen
+
+      - name: Generar proyecto Xcode
+        run: xcodegen generate
+
+      - name: Compilar FishCam (Release, sin firma)
+        run: |
+          xcodebuild \
+            -project FishCam.xcodeproj \
+            -scheme FishCam \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Empaquetar FishCam.ipa
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/FishCam.app Payload/
+          zip -r -q FishCam.ipa Payload
+          ls -lh FishCam.ipa
+
+      - name: Subir FishCam.ipa como Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FishCam-IPA
+          path: FishCam.ipa
+          retention-days: 30
