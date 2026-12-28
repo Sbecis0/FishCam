@@ -17,7 +17,7 @@
 
 ---
 
-## Cómo compilar e instalar en iPhone 15 desde Windows (0 €)
+## Cómo compilar e instalar en iPhone 15 desde Windows
 
 ### Paso 1: Generar `FishCam.ipa` gratis en GitHub Actions
 1. Crea un repositorio en GitHub y sube esta carpeta `FishCam`.
@@ -25,7 +25,7 @@
 3. Entra en el workflow **Build FishCam IPA** (se ejecuta solo al subir, o pulsa **Run workflow**).
 4. Cuando termine (~2–3 minutos), descarga el archivo **FishCam-IPA** al final de la página y descomprime `FishCam.ipa`.
 
-### Paso 2: Instalar `FishCam.ipa` en tu iPhone 15
+### Paso 2: Instalar `FishCam.ipa` en tu iPhone
 
 Tienes dos opciones gratuitas en Windows:
 
@@ -40,6 +40,6 @@ Tienes dos opciones gratuitas en Windows:
 * Se configura una sola vez desde Windows siguiendo la guía oficial de [SideStore](https://sidestore.io/).
 * A partir de ahí, descargas `FishCam.ipa` en el propio iPhone, lo abres con SideStore y la app se **renueva sola cada semana por Wi-Fi sin encender el PC**.
 
-### Consejo para voz 100 % sin cobertura
-Antes de ir al río o al mar, asegúrate de tener el dictado en español descargado en tu iPhone:
+### Consejo para voz 100 % 
+Asegúrate de tener el dictado en español descargado en tu iPhone:
 **Ajustes → General → Teclado → Activar Dictado (Español)**.
