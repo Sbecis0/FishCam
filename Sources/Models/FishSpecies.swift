@@ -54,6 +54,35 @@ struct FishSpecies: Identifiable, Hashable {
     }
 }
 
+enum CatchVerificationStatus: String, Codable {
+    case verified = "Verificada"
+    case liveUnchecked = "Cámara directa"
+    case unverified = "Sin verificar"
+    case flagged = "Sospechosa"
+
+    var iconName: String {
+        switch self {
+        case .verified: return "checkmark.shield.fill"
+        case .liveUnchecked: return "camera.fill"
+        case .unverified: return "photo"
+        case .flagged: return "exclamationmark.shield.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .verified: return .green
+        case .liveUnchecked: return .teal
+        case .unverified: return .secondary
+        case .flagged: return .red
+        }
+    }
+
+    var countsForProgression: Bool {
+        self != .flagged
+    }
+}
+
 struct CatchRecord: Identifiable, Codable, Hashable {
     let id: UUID
     let speciesId: Int
@@ -66,6 +95,63 @@ struct CatchRecord: Identifiable, Codable, Hashable {
     let notes: String
     let photoFilename: String?
     let identifiedWithAI: Bool
+    let capturedLive: Bool
+    let verificationStatus: CatchVerificationStatus
+    let verificationReason: String
+
+    init(
+        id: UUID,
+        speciesId: Int,
+        speciesName: String,
+        date: Date,
+        lengthCm: Double?,
+        weightKg: Double?,
+        lure: String,
+        locationNote: String,
+        notes: String,
+        photoFilename: String?,
+        identifiedWithAI: Bool,
+        capturedLive: Bool = false,
+        verificationStatus: CatchVerificationStatus = .unverified,
+        verificationReason: String = ""
+    ) {
+        self.id = id
+        self.speciesId = speciesId
+        self.speciesName = speciesName
+        self.date = date
+        self.lengthCm = lengthCm
+        self.weightKg = weightKg
+        self.lure = lure
+        self.locationNote = locationNote
+        self.notes = notes
+        self.photoFilename = photoFilename
+        self.identifiedWithAI = identifiedWithAI
+        self.capturedLive = capturedLive
+        self.verificationStatus = verificationStatus
+        self.verificationReason = verificationReason
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, speciesId, speciesName, date, lengthCm, weightKg, lure, locationNote, notes, photoFilename, identifiedWithAI, capturedLive, verificationStatus, verificationReason
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        speciesId = try c.decode(Int.self, forKey: .speciesId)
+        speciesName = try c.decode(String.self, forKey: .speciesName)
+        date = try c.decode(Date.self, forKey: .date)
+        lengthCm = try c.decodeIfPresent(Double.self, forKey: .lengthCm)
+        weightKg = try c.decodeIfPresent(Double.self, forKey: .weightKg)
+        lure = try c.decodeIfPresent(String.self, forKey: .lure) ?? ""
+        locationNote = try c.decodeIfPresent(String.self, forKey: .locationNote) ?? ""
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        photoFilename = try c.decodeIfPresent(String.self, forKey: .photoFilename)
+        identifiedWithAI = try c.decodeIfPresent(Bool.self, forKey: .identifiedWithAI) ?? false
+        capturedLive = try c.decodeIfPresent(Bool.self, forKey: .capturedLive) ?? false
+        verificationStatus = try c.decodeIfPresent(CatchVerificationStatus.self, forKey: .verificationStatus) ?? .unverified
+        verificationReason = try c.decodeIfPresent(String.self, forKey: .verificationReason) ?? ""
+    }
 
     var summaryMetric: String {
         var parts: [String] = []

@@ -7,6 +7,10 @@ struct FishIdentificationResult {
     let scientificName: String
     let confidence: Int
     let note: String
+    let isAuthenticLiveCatch: Bool
+    let authenticityScore: Int
+    let spoofType: String
+    let authenticityReason: String
 }
 
 enum FishIdentifierError: LocalizedError {
@@ -18,7 +22,7 @@ enum FishIdentifierError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingApiKey:
-            return "Añade tu clave gratuita de Gemini en Ajustes para identificar peces automáticamente, o elige la especie a mano abajo."
+            return "Añade tu clave gratuita de Gemini en Ajustes para identificar y verificar capturas con IA, o elige la especie a mano abajo."
         case .invalidImage:
             return "No se pudo procesar la foto seleccionada."
         case .networkError(let msg):
@@ -30,7 +34,8 @@ enum FishIdentifierError: LocalizedError {
 }
 
 final class FishIdentifierService {
-    /// Identifies a fish photo using Gemini Vision (gemini-2.5-flash) and matches it against FishCatalog.
+    /// Identifies a fish photo AND checks for spoofing (screen/monitor, printed photo, fish market/ice tray)
+    /// in a single Gemini Vision call.
     static func identify(image: UIImage, apiKey: String) async throws -> FishIdentificationResult {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedKey.isEmpty else {
@@ -38,20 +43,27 @@ final class FishIdentifierService {
         }
 
         let resized = resizeForUpload(image: image, maxDimension: 1024)
-        guard let jpegData = resized.jpegData(compressionQuality: 0.78) else {
+        guard let jpegData = resized.jpegData(compressionQuality: 0.80) else {
             throw FishIdentifierError.invalidImage
         }
         let base64 = jpegData.base64EncodedString()
 
         let catalogList = FishCatalog.all.map { $0.name }.joined(separator: ", ")
         let prompt = """
-        Identifica el pez de esta foto de pesca deportiva en España.
-        Responde SOLO con un objeto JSON válido (sin markdown ni texto extra) con estas claves exactas:
+        Analiza esta foto de pesca deportiva en España con DOS objetivos:
+        1) Identificar la especie del pez.
+        2) Comprobar si es una captura REAL o una falsificación (foto hecha a una pantalla/monitor/móvil con moiré o marcos, foto impresa en papel, o pescado de pescadería/supermercado sobre hielo o bandeja).
+
+        Responde SOLO con un JSON válido (sin markdown ni texto extra) con estas claves exactas:
         {
           "speciesName": "nombre común en español (usa exactamente uno de esta lista si coincide: \(catalogList))",
           "scientificName": "nombre científico",
           "confidence": 0-100,
-          "note": "breve descripción de 1 frase en español sobre esta especie"
+          "note": "breve descripción de 1 frase en español sobre esta especie",
+          "isAuthenticLiveCatch": true o false,
+          "authenticityScore": 0-100,
+          "spoofType": "none" | "screen" | "printed_photo" | "fish_market" | "other",
+          "authenticityReason": "explicación corta de 1 frase en español sobre si parece una captura real o por qué es sospechosa"
         }
         """
 
@@ -74,7 +86,7 @@ final class FishIdentifierService {
                 ]
             ],
             "generationConfig": [
-                "temperature": 0.2,
+                "temperature": 0.15,
                 "responseMimeType": "application/json"
             ]
         ]
@@ -82,7 +94,7 @@ final class FishIdentifierService {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 20
+        request.timeoutInterval = 22
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
         let (data, response): (Data, URLResponse)
@@ -119,6 +131,10 @@ final class FishIdentifierService {
         let sciName = parsed["scientificName"] as? String ?? ""
         let confidence = parsed["confidence"] as? Int ?? 85
         let note = parsed["note"] as? String ?? ""
+        let isAuthentic = parsed["isAuthenticLiveCatch"] as? Bool ?? true
+        let authScore = parsed["authenticityScore"] as? Int ?? (isAuthentic ? 90 : 20)
+        let spoofType = parsed["spoofType"] as? String ?? "none"
+        let authReason = parsed["authenticityReason"] as? String ?? (isAuthentic ? "Entorno de pesca real." : "Imagen sospechosa de no ser una captura real.")
         let matched = FishCatalog.match(name: speciesName) ?? FishCatalog.match(name: sciName)
 
         return FishIdentificationResult(
@@ -126,7 +142,11 @@ final class FishIdentifierService {
             rawSpeciesName: speciesName,
             scientificName: sciName,
             confidence: confidence,
-            note: note
+            note: note,
+            isAuthenticLiveCatch: isAuthentic,
+            authenticityScore: authScore,
+            spoofType: spoofType,
+            authenticityReason: authReason
         )
     }
 

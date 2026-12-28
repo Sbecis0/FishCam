@@ -325,11 +325,9 @@ struct SpeciesDetailView: View {
                                         }
                                     }
                                     Spacer()
-                                    if rec.identifiedWithAI {
-                                        Label("IA", systemImage: "sparkles")
-                                            .font(.caption2.bold())
-                                            .foregroundColor(.teal)
-                                    }
+                                    Label(rec.verificationStatus.rawValue, systemImage: rec.verificationStatus.iconName)
+                                        .font(.caption2.bold())
+                                        .foregroundColor(rec.verificationStatus.color)
                                 }
                                 .padding(12)
                                 .background(Color(.secondarySystemGroupedBackground))

@@ -15,6 +15,10 @@ struct RegisterCatchView: View {
     @State private var selectedImage: UIImage?
     @State private var showCameraPicker: Bool = false
 
+    @State private var capturedLive: Bool = false
+    @State private var verificationStatus: CatchVerificationStatus = .unverified
+    @State private var verificationReason: String = ""
+
     @State private var lengthText: String = ""
     @State private var weightText: String = ""
     @State private var lureText: String = ""
@@ -34,25 +38,42 @@ struct RegisterCatchView: View {
     var body: some View {
         NavigationStack {
             Form {
-                // MARK: - Photo & AI Identification
+                // MARK: - Photo & Anti-Spoofing Verification
                 Section {
                     if let selectedImage {
-                        Image(uiImage: selectedImage)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(maxWidth: .infinity, maxHeight: 220)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                        VStack(alignment: .leading, spacing: 10) {
+                            Image(uiImage: selectedImage)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(maxWidth: .infinity, maxHeight: 220)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                            HStack(spacing: 6) {
+                                Image(systemName: verificationStatus.iconName)
+                                    .foregroundColor(verificationStatus.color)
+                                Text(verificationStatus.rawValue)
+                                    .font(.caption.bold())
+                                    .foregroundColor(verificationStatus.color)
+                                if !verificationReason.isEmpty {
+                                    Text("· \(verificationReason)")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(2)
+                                }
+                            }
+                        }
+                        .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
                     }
 
                     HStack(spacing: 12) {
                         Button {
                             showCameraPicker = true
                         } label: {
-                            Label("Hacer foto", systemImage: "camera.fill")
+                            Label("Cámara en directo", systemImage: "camera.fill")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
+                        .tint(.teal)
                         .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
 
                         PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
@@ -70,10 +91,10 @@ struct RegisterCatchView: View {
                                 if isIdentifying {
                                     ProgressView()
                                         .padding(.trailing, 4)
-                                    Text("Identificando especie...")
+                                    Text("Analizando especie y autenticidad...")
                                 } else {
-                                    Image(systemName: "sparkles")
-                                    Text("Identificar pez con IA")
+                                    Image(systemName: "checkmark.shield")
+                                    Text("Identificar y verificar con IA")
                                         .fontWeight(.semibold)
                                 }
                             }
@@ -88,13 +109,21 @@ struct RegisterCatchView: View {
                             .foregroundColor(.teal)
                     }
 
+                    if verificationStatus == .flagged {
+                        Label("Captura marcada como sospechosa (pantalla, foto impresa o pescadería). Se puede guardar en tu diario personal, pero no suma XP ni cuenta para el FishDex o ranking.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundColor(.red)
+                    }
+
                     if let aiErrorMessage {
                         Label(aiErrorMessage, systemImage: "info.circle")
                             .font(.footnote)
                             .foregroundColor(.orange)
                     }
                 } header: {
-                    Text("Foto de la captura")
+                    Text("Foto y verificación antifalsificación")
+                } footer: {
+                    Text("Las fotos tomadas en directo con la cámara de FishCam que superan el chequeo anti-pantalla reciben el sello Verificada (+40 XP extra y válidas para ranking).")
                 }
 
                 // MARK: - Species Picker (100% offline)
@@ -162,7 +191,15 @@ struct RegisterCatchView: View {
                 }
             }
             .sheet(isPresented: $showCameraPicker) {
-                CameraPhotoPicker(image: $selectedImage)
+                CameraPhotoPicker { img in
+                    selectedImage = img
+                    capturedLive = true
+                    verificationStatus = .liveUnchecked
+                    verificationReason = "Tomada en directo"
+                    aiResultNote = nil
+                    aiErrorMessage = nil
+                    identifiedWithAI = false
+                }
             }
             .onChange(of: selectedPhotoItem) { _, newItem in
                 guard let newItem else { return }
@@ -171,8 +208,12 @@ struct RegisterCatchView: View {
                        let img = UIImage(data: data) {
                         await MainActor.run {
                             selectedImage = img
+                            capturedLive = false
+                            verificationStatus = .unverified
+                            verificationReason = "Importada de galería"
                             aiResultNote = nil
                             aiErrorMessage = nil
+                            identifiedWithAI = false
                         }
                     }
                 }
@@ -197,8 +238,21 @@ struct RegisterCatchView: View {
                     identifiedWithAI = true
                     aiResultNote = "\(matched.name) (\(result.confidence)%). \(result.note)"
                 } else {
-                    aiResultNote = "Detectado: \(result.rawSpeciesName) (\(result.confidence)%). Elige la especie más cercana en la lista."
+                    aiResultNote = "Detectado: \(result.rawSpeciesName) (\(result.confidence)%). Elige la especie en la lista."
                 }
+
+                // Evaluate anti-spoofing status
+                if !result.isAuthenticLiveCatch || result.authenticityScore < 70 || result.spoofType != "none" {
+                    verificationStatus = .flagged
+                    verificationReason = result.authenticityReason
+                } else if capturedLive {
+                    verificationStatus = .verified
+                    verificationReason = "Cámara directa + autenticidad \(result.authenticityScore)%"
+                } else {
+                    verificationStatus = .unverified
+                    verificationReason = "Galería (usa cámara directa para sello Verificada)"
+                }
+
                 isIdentifying = false
             }
         } catch {
@@ -221,7 +275,10 @@ struct RegisterCatchView: View {
             locationNote: locationText,
             notes: notesText,
             image: selectedImage,
-            identifiedWithAI: identifiedWithAI
+            identifiedWithAI: identifiedWithAI,
+            capturedLive: capturedLive,
+            verificationStatus: verificationStatus,
+            verificationReason: verificationReason
         )
         FeedbackService.playStartCue(enabled: settings.soundAndHapticsEnabled)
         dismiss()
@@ -229,7 +286,7 @@ struct RegisterCatchView: View {
 }
 
 private struct CameraPhotoPicker: UIViewControllerRepresentable {
-    @Binding var image: UIImage?
+    let onPicked: (UIImage) -> Void
     @Environment(\.dismiss) private var dismiss
 
     func makeCoordinator() -> Coordinator {
@@ -251,7 +308,7 @@ private struct CameraPhotoPicker: UIViewControllerRepresentable {
 
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
             if let img = info[.originalImage] as? UIImage {
-                parent.image = img
+                parent.onPicked(img)
             }
             parent.dismiss()
         }

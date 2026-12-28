@@ -62,7 +62,10 @@ final class FishDexStore: ObservableObject {
         locationNote: String,
         notes: String,
         image: UIImage?,
-        identifiedWithAI: Bool
+        identifiedWithAI: Bool,
+        capturedLive: Bool,
+        verificationStatus: CatchVerificationStatus,
+        verificationReason: String
     ) -> Int {
         let wasUnlocked = unlockedSpeciesIds.contains(species.id)
         let prevBest = personalBest(for: species.id)
@@ -88,13 +91,21 @@ final class FishDexStore: ObservableObject {
             locationNote: locationNote.trimmingCharacters(in: .whitespacesAndNewlines),
             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
             photoFilename: savedFilename,
-            identifiedWithAI: identifiedWithAI
+            identifiedWithAI: identifiedWithAI,
+            capturedLive: capturedLive,
+            verificationStatus: verificationStatus,
+            verificationReason: verificationReason
         )
 
         catches.insert(record, at: 0)
         saveCatches()
 
+        guard verificationStatus.countsForProgression else {
+            return 0
+        }
+
         var earnedXP = 60
+        if verificationStatus == .verified { earnedXP += 40 }
         if !wasUnlocked { earnedXP += species.rarity.unlockXP }
         if isNewPB && wasUnlocked { earnedXP += 100 }
         return earnedXP
@@ -121,7 +132,7 @@ final class FishDexStore: ObservableObject {
     }
 
     func latestPhoto(for speciesId: Int) -> UIImage? {
-        for record in catches where record.speciesId == speciesId {
+        for record in catches where record.speciesId == speciesId && record.verificationStatus.countsForProgression {
             if let img = loadImage(for: record) {
                 return img
             }
@@ -131,8 +142,12 @@ final class FishDexStore: ObservableObject {
 
     // MARK: - Progression & Stats
 
+    var validCatches: [CatchRecord] {
+        catches.filter { $0.verificationStatus.countsForProgression }
+    }
+
     var unlockedSpeciesIds: Set<Int> {
-        Set(catches.map { $0.speciesId })
+        Set(validCatches.map { $0.speciesId })
     }
 
     var achievements: [Achievement] {
@@ -140,11 +155,11 @@ final class FishDexStore: ObservableObject {
         let seaSpeciesCount = unlockedIds.filter { FishCatalog.species(byId: $0)?.environment == .sea }.count
         let freshSpeciesCount = unlockedIds.filter { FishCatalog.species(byId: $0)?.environment == .freshwater }.count
         let trophySpeciesCount = unlockedIds.filter { FishCatalog.species(byId: $0)?.rarity == .trophy }.count
-        let measuredCount = catches.filter { ($0.lengthCm ?? 0) > 0 || ($0.weightKg ?? 0) > 0 }.count
+        let measuredCount = validCatches.filter { ($0.lengthCm ?? 0) > 0 || ($0.weightKg ?? 0) > 0 }.count
         let bothEnvs = (seaSpeciesCount > 0 && freshSpeciesCount > 0) ? 1 : 0
 
         return [
-            Achievement(id: "first_catch", title: "Primera Captura", subtitle: "Registra tu primer pez en el FishDex", icon: "fish.fill", current: min(catches.count, 1), target: 1, rewardXP: 100),
+            Achievement(id: "first_catch", title: "Primera Captura", subtitle: "Registra tu primer pez en el FishDex", icon: "fish.fill", current: min(validCatches.count, 1), target: 1, rewardXP: 100),
             Achievement(id: "first_clip", title: "Estreno Dashcam", subtitle: "Guarda tu primer clip con el Modo Pesca", icon: "video.fill", current: min(totalClipsRecorded, 1), target: 1, rewardXP: 100),
             Achievement(id: "collector_5", title: "Coleccionista", subtitle: "Desbloquea 5 especies distintas", icon: "square.grid.2x2.fill", current: min(unlockedIds.count, 5), target: 5, rewardXP: 200),
             Achievement(id: "half_dex", title: "Experto del FishDex", subtitle: "Desbloquea 12 especies del catálogo", icon: "book.closed.fill", current: min(unlockedIds.count, 12), target: 12, rewardXP: 400),
@@ -163,7 +178,8 @@ final class FishDexStore: ObservableObject {
 
     var totalXP: Int {
         var xp = totalClipsRecorded * 40
-        xp += catches.count * 60
+        xp += validCatches.count * 60
+        xp += validCatches.filter { $0.verificationStatus == .verified }.count * 40
         for id in unlockedSpeciesIds {
             if let species = FishCatalog.species(byId: id) {
                 xp += species.rarity.unlockXP
@@ -201,7 +217,7 @@ final class FishDexStore: ObservableObject {
 
     var weeklyMissions: [WeeklyMission] {
         let sevenDaysAgo = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
-        let recentCatches = catches.filter { $0.date >= sevenDaysAgo }
+        let recentCatches = validCatches.filter { $0.date >= sevenDaysAgo }
         let recentUniqueSpecies = Set(recentCatches.map { $0.speciesId }).count
         let measuredCatches = recentCatches.filter { ($0.lengthCm ?? 0) > 0 || ($0.weightKg ?? 0) > 0 }.count
 
@@ -235,7 +251,7 @@ final class FishDexStore: ObservableObject {
     }
 
     func personalBest(for speciesId: Int) -> CatchRecord? {
-        let list = catches(for: speciesId)
+        let list = validCatches.filter { $0.speciesId == speciesId }
         guard !list.isEmpty else { return nil }
         return list.max { lhs, rhs in
             let lScore = (lhs.weightKg ?? 0) * 100 + (lhs.lengthCm ?? 0)
