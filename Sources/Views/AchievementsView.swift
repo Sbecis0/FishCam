@@ -2,7 +2,7 @@ import SwiftUI
 
 enum AchievementFilter: String, CaseIterable, Identifiable {
     case all = "Todos"
-    case unlocked = "Desbloqueados"
+    case unlocked = "Completados"
     case locked = "Pendientes"
 
     var id: String { rawValue }
@@ -23,111 +23,71 @@ struct AchievementsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                summaryCard
-                filterBar
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("\(fishDexStore.unlockedAchievementsCount) de \(fishDexStore.achievements.count)")
+                            .font(.headline.monospacedDigit())
+                        Spacer()
+                        Text("\(Int(round(Double(fishDexStore.unlockedAchievementsCount) / Double(max(1, fishDexStore.achievements.count)) * 100)))%")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundColor(.secondary)
+                    }
+                    ProgressView(
+                        value: Double(fishDexStore.unlockedAchievementsCount),
+                        total: Double(max(1, fishDexStore.achievements.count))
+                    )
+                    .tint(.primary)
+                }
+                .padding(.vertical, 4)
 
-                LazyVStack(spacing: 10) {
-                    ForEach(filteredAchievements) { item in
-                        achievementRow(item)
+                Picker("Filtro", selection: $filter) {
+                    ForEach(AchievementFilter.allCases) { option in
+                        Text(option.rawValue).tag(option)
                     }
                 }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             }
-            .padding(16)
+
+            Section {
+                ForEach(filteredAchievements) { item in
+                    HStack(spacing: 14) {
+                        Image(systemName: item.icon)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundColor(item.isUnlocked ? .primary : .secondary.opacity(0.45))
+                            .frame(width: 28)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(item.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundColor(item.isUnlocked ? .primary : .secondary)
+                                Spacer()
+                                if item.isUnlocked {
+                                    Image(systemName: "checkmark")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundColor(.primary)
+                                } else {
+                                    Text("\(item.current)/\(item.target)")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+
+                            Text(item.subtitle)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
         }
-        .background(Color(.systemGroupedBackground))
+        .listStyle(.insetGrouped)
         .navigationTitle("Logros")
         .navigationBarTitleDisplayMode(.large)
-    }
-
-    private var summaryCard: some View {
-        let unlocked = fishDexStore.unlockedAchievementsCount
-        let total = fishDexStore.achievements.count
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("\(unlocked) de \(total) logros completados")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Text("\(Int(round(Double(unlocked) / Double(max(1, total)) * 100)))%")
-                    .font(.caption.bold().monospacedDigit())
-                    .foregroundColor(.teal)
-            }
-            ProgressView(value: Double(unlocked), total: Double(max(1, total)))
-                .tint(.teal)
-        }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private var filterBar: some View {
-        HStack(spacing: 8) {
-            ForEach(AchievementFilter.allCases) { option in
-                let isSelected = (filter == option)
-                Button {
-                    FeedbackService.lightTap()
-                    filter = option
-                } label: {
-                    Text(option.rawValue)
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(isSelected ? .white : .secondary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(isSelected ? Color.teal : Color(.secondarySystemGroupedBackground))
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-            Spacer()
-        }
-    }
-
-    private func achievementRow(_ item: Achievement) -> some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(item.isUnlocked ? Color.teal.opacity(0.16) : Color(.tertiarySystemFill))
-                    .frame(width: 48, height: 48)
-                Image(systemName: item.icon)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(item.isUnlocked ? .teal : .secondary.opacity(0.6))
-            }
-
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Text(item.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(item.isUnlocked ? .primary : .secondary)
-                    Spacer()
-                    if item.isUnlocked {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.subheadline)
-                            .foregroundColor(.teal)
-                    } else {
-                        Text("+\(item.rewardXP) XP")
-                            .font(.caption2.bold().monospacedDigit())
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                Text(item.subtitle)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-
-                if !item.isUnlocked {
-                    HStack(spacing: 8) {
-                        ProgressView(value: item.progress)
-                            .tint(.teal)
-                        Text("\(item.current)/\(item.target)")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundColor(.secondary)
-                    }
-                }
-            }
-        }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

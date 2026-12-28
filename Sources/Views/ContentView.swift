@@ -18,6 +18,8 @@ struct ContentView: View {
     @State private var preselectedSpecies: FishSpecies? = nil
     @State private var showSettings: Bool = false
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         VStack(spacing: 0) {
             Group {
@@ -47,7 +49,7 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            customTabBar
+            minimalTabBar
         }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
         .fullScreenCover(isPresented: $showDashcam) {
@@ -82,66 +84,57 @@ struct ContentView: View {
         }
     }
 
-    private var customTabBar: some View {
-        HStack(spacing: 0) {
-            tabButton(tab: .home, title: "Inicio", icon: "house.fill")
-            tabButton(tab: .fishdex, title: "FishDex", icon: "book.closed.fill")
+    private var minimalTabBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 0) {
+                tabButton(tab: .home, title: "Inicio", icon: "house", activeIcon: "house.fill")
+                tabButton(tab: .fishdex, title: "FishDex", icon: "book.closed", activeIcon: "book.closed.fill")
 
-            // Prominent center Dashcam launcher
-            Button {
-                FeedbackService.lightTap()
-                showDashcam = true
-            } label: {
-                VStack(spacing: 3) {
+                // Clean flush camera button (no floating neon bubble)
+                Button {
+                    FeedbackService.lightTap()
+                    showDashcam = true
+                } label: {
                     ZStack {
-                        Circle()
-                            .fill(Color.teal)
-                            .frame(width: 48, height: 48)
-                            .shadow(color: Color.teal.opacity(0.35), radius: 6, y: 3)
-
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(colorScheme == .dark ? Color.white : Color.black)
+                            .frame(width: 46, height: 34)
                         Image(systemName: "video.fill")
-                            .font(.system(size: 19, weight: .semibold))
-                            .foregroundColor(.white)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(colorScheme == .dark ? .black : .white)
                     }
-                    .offset(y: -10)
-
-                    Text("Pescar")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.teal)
-                        .offset(y: -8)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
                 }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.plain)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Modo Pesca")
 
-            tabButton(tab: .clips, title: "Clips", icon: "film.stack.fill")
-            tabButton(tab: .friends, title: "Amigos", icon: "person.2.fill")
+                tabButton(tab: .clips, title: "Clips", icon: "film", activeIcon: "film.fill")
+                tabButton(tab: .friends, title: "Amigos", icon: "person.2", activeIcon: "person.2.fill")
+            }
+            .padding(.horizontal, 6)
+            .padding(.top, 4)
+            .padding(.bottom, 6)
+            .background(Color(.systemBackground).ignoresSafeArea(edges: .bottom))
         }
-        .padding(.horizontal, 6)
-        .padding(.top, 6)
-        .padding(.bottom, 6)
-        .background(
-            Color(.secondarySystemGroupedBackground)
-                .shadow(color: Color.black.opacity(0.08), radius: 8, y: -2)
-                .ignoresSafeArea(edges: .bottom)
-        )
     }
 
-    private func tabButton(tab: MainTab, title: String, icon: String) -> some View {
+    private func tabButton(tab: MainTab, title: String, icon: String, activeIcon: String) -> some View {
         let isSelected = (selectedTab == tab)
         return Button {
             FeedbackService.lightTap()
             selectedTab = tab
         } label: {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 19, weight: isSelected ? .semibold : .regular))
+            VStack(spacing: 3) {
+                Image(systemName: isSelected ? activeIcon : icon)
+                    .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
                 Text(title)
-                    .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
             }
-            .foregroundColor(isSelected ? .teal : .secondary)
+            .foregroundColor(isSelected ? .primary : .secondary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .padding(.vertical, 5)
         }
         .buttonStyle(.plain)
     }

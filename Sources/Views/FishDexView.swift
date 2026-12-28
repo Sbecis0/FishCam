@@ -88,42 +88,28 @@ struct FishDexView: View {
         let total = FishCatalog.all.count
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("\(unlocked) de \(total) especies desbloqueadas")
-                    .font(.subheadline.weight(.semibold))
+                Text("\(unlocked) de \(total) especies")
+                    .font(.subheadline.weight(.medium))
                 Spacer()
                 Text("\(Int(round(Double(unlocked) / Double(max(1, total)) * 100)))%")
-                    .font(.caption.bold().monospacedDigit())
-                    .foregroundColor(.teal)
+                    .font(.caption.monospacedDigit())
+                    .foregroundColor(.secondary)
             }
             ProgressView(value: Double(unlocked), total: Double(total))
-                .tint(.teal)
+                .tint(.primary)
         }
         .padding(14)
         .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var filterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(FishDexFilter.allCases) { item in
-                    let isSelected = (filter == item)
-                    Button {
-                        FeedbackService.lightTap()
-                        filter = item
-                    } label: {
-                        Text(item.rawValue)
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(isSelected ? .white : .secondary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(isSelected ? Color.teal : Color(.secondarySystemGroupedBackground))
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
+        Picker("Filtro", selection: $filter) {
+            ForEach(FishDexFilter.allCases) { item in
+                Text(item.rawValue).tag(item)
             }
         }
+        .pickerStyle(.segmented)
     }
 
     private func speciesCard(_ species: FishSpecies) -> some View {

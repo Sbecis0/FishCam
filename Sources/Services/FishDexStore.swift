@@ -2,21 +2,6 @@ import Foundation
 import UIKit
 import Combine
 
-struct WeeklyMission: Identifiable {
-    let id: String
-    let title: String
-    let current: Int
-    let target: Int
-    let rewardXP: Int
-
-    var progress: Double {
-        guard target > 0 else { return 1 }
-        return min(1.0, Double(current) / Double(target))
-    }
-
-    var isCompleted: Bool { current >= target }
-}
-
 struct Achievement: Identifiable {
     let id: String
     let title: String
@@ -213,37 +198,6 @@ final class FishDexStore: ObservableObject {
         case 10...14: return "Maestro de Spinning"
         default: return "Leyenda del Agua"
         }
-    }
-
-    var weeklyMissions: [WeeklyMission] {
-        let sevenDaysAgo = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
-        let recentCatches = validCatches.filter { $0.date >= sevenDaysAgo }
-        let recentUniqueSpecies = Set(recentCatches.map { $0.speciesId }).count
-        let measuredCatches = recentCatches.filter { ($0.lengthCm ?? 0) > 0 || ($0.weightKg ?? 0) > 0 }.count
-
-        return [
-            WeeklyMission(
-                id: "species_week",
-                title: "Registra 2 especies distintas esta semana",
-                current: min(recentUniqueSpecies, 2),
-                target: 2,
-                rewardXP: 250
-            ),
-            WeeklyMission(
-                id: "clips_dashcam",
-                title: "Graba 3 picadas con la Dashcam",
-                current: min(totalClipsRecorded, 3),
-                target: 3,
-                rewardXP: 150
-            ),
-            WeeklyMission(
-                id: "measured_catch",
-                title: "Registra una captura con talla o peso",
-                current: min(measuredCatches, 1),
-                target: 1,
-                rewardXP: 100
-            )
-        ]
     }
 
     func catches(for speciesId: Int) -> [CatchRecord] {
