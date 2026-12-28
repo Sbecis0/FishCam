@@ -17,6 +17,7 @@ struct HomeView: View {
                     anglerProfileCard
                     dashcamLauncherCard
                     statsRow
+                    achievementsPreviewCard
                     weeklyMissionsCard
                     registerCatchButton
                 }
@@ -217,6 +218,45 @@ struct HomeView: View {
             .padding(.vertical, 14)
             .background(Color(.secondarySystemGroupedBackground))
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var achievementsPreviewCard: some View {
+        NavigationLink {
+            AchievementsView()
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("LOGROS")
+                        .font(.caption.bold())
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("\(fishDexStore.unlockedAchievementsCount)/\(fishDexStore.achievements.count)")
+                        .font(.caption.bold().monospacedDigit())
+                        .foregroundColor(.teal)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.bold())
+                        .foregroundColor(.secondary)
+                }
+
+                HStack(spacing: 10) {
+                    ForEach(fishDexStore.achievements.prefix(5)) { item in
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(item.isUnlocked ? Color.teal.opacity(0.16) : Color(.tertiarySystemFill))
+                                .frame(height: 44)
+                            Image(systemName: item.icon)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(item.isUnlocked ? .teal : .secondary.opacity(0.45))
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding(16)
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
     }

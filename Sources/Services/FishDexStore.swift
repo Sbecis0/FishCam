@@ -17,6 +17,23 @@ struct WeeklyMission: Identifiable {
     var isCompleted: Bool { current >= target }
 }
 
+struct Achievement: Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let icon: String
+    let current: Int
+    let target: Int
+    let rewardXP: Int
+
+    var isUnlocked: Bool { current >= target }
+
+    var progress: Double {
+        guard target > 0 else { return 1 }
+        return min(1.0, Double(current) / Double(target))
+    }
+}
+
 final class FishDexStore: ObservableObject {
     @Published private(set) var catches: [CatchRecord] = []
     @Published private(set) var totalClipsRecorded: Int = 0
@@ -118,6 +135,32 @@ final class FishDexStore: ObservableObject {
         Set(catches.map { $0.speciesId })
     }
 
+    var achievements: [Achievement] {
+        let unlockedIds = unlockedSpeciesIds
+        let seaSpeciesCount = unlockedIds.filter { FishCatalog.species(byId: $0)?.environment == .sea }.count
+        let freshSpeciesCount = unlockedIds.filter { FishCatalog.species(byId: $0)?.environment == .freshwater }.count
+        let trophySpeciesCount = unlockedIds.filter { FishCatalog.species(byId: $0)?.rarity == .trophy }.count
+        let measuredCount = catches.filter { ($0.lengthCm ?? 0) > 0 || ($0.weightKg ?? 0) > 0 }.count
+        let bothEnvs = (seaSpeciesCount > 0 && freshSpeciesCount > 0) ? 1 : 0
+
+        return [
+            Achievement(id: "first_catch", title: "Primera Captura", subtitle: "Registra tu primer pez en el FishDex", icon: "fish.fill", current: min(catches.count, 1), target: 1, rewardXP: 100),
+            Achievement(id: "first_clip", title: "Estreno Dashcam", subtitle: "Guarda tu primer clip con el Modo Pesca", icon: "video.fill", current: min(totalClipsRecorded, 1), target: 1, rewardXP: 100),
+            Achievement(id: "collector_5", title: "Coleccionista", subtitle: "Desbloquea 5 especies distintas", icon: "square.grid.2x2.fill", current: min(unlockedIds.count, 5), target: 5, rewardXP: 200),
+            Achievement(id: "half_dex", title: "Experto del FishDex", subtitle: "Desbloquea 12 especies del catálogo", icon: "book.closed.fill", current: min(unlockedIds.count, 12), target: 12, rewardXP: 400),
+            Achievement(id: "sea_angler", title: "Pescador de Mar", subtitle: "Captura 3 especies distintas de mar", icon: "water.waves", current: min(seaSpeciesCount, 3), target: 3, rewardXP: 200),
+            Achievement(id: "fresh_angler", title: "Agua Dulce", subtitle: "Captura 3 especies distintas de río o embalse", icon: "drop.fill", current: min(freshSpeciesCount, 3), target: 3, rewardXP: 200),
+            Achievement(id: "all_rounder", title: "Todo Terreno", subtitle: "Captura al menos una especie de mar y otra de agua dulce", icon: "globe.europe.africa.fill", current: bothEnvs, target: 1, rewardXP: 150),
+            Achievement(id: "trophy_hunter", title: "Cazador de Trofeos", subtitle: "Desbloquea una especie de rareza Trofeo", icon: "trophy.fill", current: min(trophySpeciesCount, 1), target: 1, rewardXP: 350),
+            Achievement(id: "measured_3", title: "Metro y Báscula", subtitle: "Registra 3 capturas con talla o peso", icon: "ruler.fill", current: min(measuredCount, 3), target: 3, rewardXP: 150),
+            Achievement(id: "director_10", title: "Director de Pesca", subtitle: "Graba 10 clips con la Dashcam", icon: "film.stack.fill", current: min(totalClipsRecorded, 10), target: 10, rewardXP: 300)
+        ]
+    }
+
+    var unlockedAchievementsCount: Int {
+        achievements.filter { $0.isUnlocked }.count
+    }
+
     var totalXP: Int {
         var xp = totalClipsRecorded * 40
         xp += catches.count * 60
@@ -125,6 +168,9 @@ final class FishDexStore: ObservableObject {
             if let species = FishCatalog.species(byId: id) {
                 xp += species.rarity.unlockXP
             }
+        }
+        for ach in achievements where ach.isUnlocked {
+            xp += ach.rewardXP
         }
         return xp
     }
