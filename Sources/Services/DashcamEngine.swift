@@ -49,6 +49,7 @@ final class DashcamEngine: NSObject, ObservableObject {
 
     private var completedPreBufferURLs: [URL] = []
     private var frozenPreBufferURLs: [URL] = []
+    private var chunkSequenceCounter: Int = 0
     private var isRecordingActive: Bool = false
     private var isBufferingEnabled: Bool = true
     private var isSessionConfigured: Bool = false
@@ -386,8 +387,10 @@ final class DashcamEngine: NSObject, ObservableObject {
     // MARK: - Rolling AVAssetWriter Management (writerQueue only)
 
     private func createNewWriter(startPTS: CMTime) {
+        chunkSequenceCounter += 1
+        let seq = String(format: "%08d", chunkSequenceCounter)
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("fc_chunk_\(UUID().uuidString).mov")
+            .appendingPathComponent("fc_chunk_\(seq)_\(UUID().uuidString.prefix(6)).mov")
 
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
 
@@ -399,7 +402,9 @@ final class DashcamEngine: NSObject, ObservableObject {
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: quality.averageBitRate,
                 AVVideoExpectedSourceFrameRateKey: quality.frameRate,
-                AVVideoMaxKeyFrameIntervalKey: quality.frameRate
+                AVVideoMaxKeyFrameIntervalKey: quality.frameRate,
+                AVVideoAllowFrameReorderingKey: false,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
             ]
         ]
 
@@ -407,9 +412,9 @@ final class DashcamEngine: NSObject, ObservableObject {
         vInput.expectsMediaDataInRealTime = true
         vInput.transform = preferredVideoTransform()
 
-        let audioSettings: [String: Any] = [
+        let audioSettings: [String: Any] = audioOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mov) ?? [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 44100,
+            AVSampleRateKey: 48000,
             AVNumberOfChannelsKey: 1,
             AVEncoderBitRateKey: 96000
         ]
@@ -451,20 +456,21 @@ final class DashcamEngine: NSObject, ObservableObject {
 
         createNewWriter(startPTS: nextPTS)
 
-        // Finish previous chunk asynchronously and push to rolling queue
+        // Finish previous chunk asynchronously and keep strict chronological order
         vInput?.markAsFinished()
         aInput?.markAsFinished()
-        let maxChunks = max(1, Int(ceil(Double(currentSettings.preBufferSeconds) / chunkDurationSeconds)) + 1)
+        let maxChunks = max(1, Int(ceil(Double(currentSettings.preBufferSeconds) / chunkDurationSeconds)))
 
         finishingWriter.finishWriting { [weak self] in
             guard let self else { return }
             self.writerQueue.async {
                 if finishingWriter.status == .completed {
                     if self.isRecordingActive {
-                        // In case recording started while this chunk was closing, keep it in frozen pre-buffer
                         self.frozenPreBufferURLs.append(finishedURL)
+                        self.frozenPreBufferURLs.sort { $0.lastPathComponent < $1.lastPathComponent }
                     } else {
                         self.completedPreBufferURLs.append(finishedURL)
+                        self.completedPreBufferURLs.sort { $0.lastPathComponent < $1.lastPathComponent }
                         while self.completedPreBufferURLs.count > maxChunks {
                             let evicted = self.completedPreBufferURLs.removeFirst()
                             try? FileManager.default.removeItem(at: evicted)

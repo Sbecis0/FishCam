@@ -19,15 +19,20 @@ enum VideoStitcherError: LocalizedError {
 }
 
 final class VideoStitcher {
-    /// Stitches ordered pre-buffer chunks and the active recording chunk into a single seamless video.
-    /// Uses passthrough export first for instant, lossless concatenation, falling back to high-quality re-encode if needed.
+    /// Stitches ordered whole pre-buffer chunks (starting cleanly on IDR keyframes, never mid-GOP)
+    /// and the active recording chunk into a single seamless video without micro-cuts or frame jumps.
     static func stitch(
         preBufferURLs: [URL],
         mainRecordingURL: URL,
         targetPreBufferSeconds: Double
     ) async throws -> URL {
-        let validPreBuffer = preBufferURLs.filter { FileManager.default.fileExists(atPath: $0.path) }
-        let allURLs = validPreBuffer + (FileManager.default.fileExists(atPath: mainRecordingURL.path) ? [mainRecordingURL] : [])
+        // Guarantee strict chronological sequence order
+        let validPreBuffer = preBufferURLs
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        let hasMain = FileManager.default.fileExists(atPath: mainRecordingURL.path)
+        let allURLs = validPreBuffer + (hasMain ? [mainRecordingURL] : [])
 
         guard !allURLs.isEmpty else {
             throw VideoStitcherError.noInputFiles
@@ -38,28 +43,32 @@ final class VideoStitcher {
             return allURLs[0]
         }
 
-        // Load durations of pre-buffer chunks to trim excess seconds from the oldest chunk
-        var preBufferAssets: [(url: URL, asset: AVURLAsset, duration: CMTime)] = []
+        // Keep only whole pre-buffer chunks needed to cover targetPreBufferSeconds (avoid mid-GOP trims!)
+        var preBufferAssets: [(asset: AVURLAsset, duration: Double)] = []
         var totalPreBufferDuration: Double = 0
 
         for url in validPreBuffer {
             let asset = AVURLAsset(url: url)
-            if let duration = try? await asset.load(.duration), duration.seconds.isFinite, duration.seconds > 0.05 {
-                preBufferAssets.append((url, asset, duration))
-                totalPreBufferDuration += duration.seconds
+            if let videoTrack = try? await asset.loadTracks(withMediaType: .video).first,
+               let timeRange = try? await videoTrack.load(.timeRange),
+               timeRange.duration.seconds.isFinite,
+               timeRange.duration.seconds > 0.1 {
+                preBufferAssets.append((asset, timeRange.duration.seconds))
+                totalPreBufferDuration += timeRange.duration.seconds
             }
         }
 
-        // Drop oldest whole chunks that are completely beyond targetPreBufferSeconds
         while preBufferAssets.count > 1,
               let first = preBufferAssets.first,
-              (totalPreBufferDuration - first.duration.seconds) >= targetPreBufferSeconds {
-            totalPreBufferDuration -= first.duration.seconds
+              (totalPreBufferDuration - first.duration) >= targetPreBufferSeconds {
+            totalPreBufferDuration -= first.duration
             preBufferAssets.removeFirst()
         }
 
-        let mainAsset = AVURLAsset(url: mainRecordingURL)
-        let mainDuration = (try? await mainAsset.load(.duration)) ?? .zero
+        var orderedAssets = preBufferAssets.map { $0.asset }
+        if hasMain {
+            orderedAssets.append(AVURLAsset(url: mainRecordingURL))
+        }
 
         let composition = AVMutableComposition()
         guard let compVideoTrack = composition.addMutableTrack(
@@ -76,47 +85,37 @@ final class VideoStitcher {
         var currentTime = CMTime.zero
         var appliedTransform = false
 
-        // Helper to append a slice of an asset
-        func append(asset: AVURLAsset, startOffset: Double, duration: CMTime) async {
-            guard duration.seconds.isFinite, duration.seconds > 0.05 else { return }
-            let startCM = CMTime(seconds: max(0, startOffset), preferredTimescale: 600)
-            let clampedDuration = CMTimeSubtract(duration, startCM)
-            guard clampedDuration.seconds > 0.05 else { return }
-
-            let range = CMTimeRange(start: startCM, duration: clampedDuration)
-
-            if let videoTracks = try? await asset.loadTracks(withMediaType: .video),
-               let videoTrack = videoTracks.first {
-                if !appliedTransform {
-                    if let transform = try? await videoTrack.load(.preferredTransform) {
-                        compVideoTrack.preferredTransform = transform
-                        appliedTransform = true
-                    }
-                }
-                try? compVideoTrack.insertTimeRange(range, of: videoTrack, at: currentTime)
+        for asset in orderedAssets {
+            guard let videoTracks = try? await asset.loadTracks(withMediaType: .video),
+                  let videoTrack = videoTracks.first,
+                  let videoRange = try? await videoTrack.load(.timeRange),
+                  videoRange.duration.seconds.isFinite,
+                  videoRange.duration.seconds > 0.05 else {
+                continue
             }
+
+            if !appliedTransform, let transform = try? await videoTrack.load(.preferredTransform) {
+                compVideoTrack.preferredTransform = transform
+                appliedTransform = true
+            }
+
+            // Use the exact video track timeRange so video & audio stay locked frame-for-frame at every seam
+            try? compVideoTrack.insertTimeRange(videoRange, of: videoTrack, at: currentTime)
 
             if let compAudioTrack,
                let audioTracks = try? await asset.loadTracks(withMediaType: .audio),
-               let audioTrack = audioTracks.first {
-                try? compAudioTrack.insertTimeRange(range, of: audioTrack, at: currentTime)
+               let audioTrack = audioTracks.first,
+               let audioRange = try? await audioTrack.load(.timeRange),
+               audioRange.duration.seconds.isFinite,
+               audioRange.duration.seconds > 0.05 {
+                let clampedDuration = CMTimeMinimum(videoRange.duration, audioRange.duration)
+                let syncedAudioRange = CMTimeRange(start: audioRange.start, duration: clampedDuration)
+                try? compAudioTrack.insertTimeRange(syncedAudioRange, of: audioTrack, at: currentTime)
             }
 
-            currentTime = CMTimeAdd(currentTime, clampedDuration)
+            currentTime = CMTimeAdd(currentTime, videoRange.duration)
         }
 
-        // Trim the very first pre-buffer chunk if total pre-buffer exceeds target
-        let excessSeconds = max(0, totalPreBufferDuration - targetPreBufferSeconds)
-        for (index, item) in preBufferAssets.enumerated() {
-            let trimStart = (index == 0 && excessSeconds > 0.3 && excessSeconds < item.duration.seconds - 0.3) ? excessSeconds : 0
-            await append(asset: item.asset, startOffset: trimStart, duration: item.duration)
-        }
-
-        if mainDuration.seconds.isFinite, mainDuration.seconds > 0.05 {
-            await append(asset: mainAsset, startOffset: 0, duration: mainDuration)
-        }
-
-        // Remove empty audio track if no audio was inserted
         if let compAudioTrack, compAudioTrack.segments.isEmpty {
             composition.removeTrack(compAudioTrack)
         }
@@ -124,13 +123,11 @@ final class VideoStitcher {
         let outputURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("FishCam_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(6)).mov")
 
-        // Try instantaneous lossless passthrough first
         do {
             try await export(composition: composition, to: outputURL, preset: AVAssetExportPresetPassthrough, fileType: .mov)
             return outputURL
         } catch {
             try? FileManager.default.removeItem(at: outputURL)
-            // Fallback to highest-quality re-encode if container tracks slightly differed
             let fallbackURL = outputURL.deletingPathExtension().appendingPathExtension("mp4")
             try await export(composition: composition, to: fallbackURL, preset: AVAssetExportPresetHighestQuality, fileType: .mp4)
             return fallbackURL
