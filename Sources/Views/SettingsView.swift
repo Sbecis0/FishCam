@@ -11,18 +11,49 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                // MARK: - Appearance & Profile
+                Section {
+                    Picker("Tema", selection: $settings.theme) {
+                        ForEach(AppTheme.allCases) { option in
+                            Text(option.displayName).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    HStack {
+                        Text("Nombre de pescador")
+                        Spacer()
+                        TextField("Pescador", text: $settings.anglerName)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundColor(.teal)
+                    }
+                } header: {
+                    Label("Apariencia y Perfil", systemImage: "paintbrush.fill")
+                }
+
+                // MARK: - AI Identification (FishDex)
+                Section {
+                    SecureField("Pega tu clave de Gemini (opcional)", text: $settings.geminiApiKey)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                } header: {
+                    Label("Identificación de peces con IA", systemImage: "sparkles")
+                } footer: {
+                    Text("Opcional: añade una clave gratuita de Google AI Studio (Gemini) para identificar especies automáticamente con una foto. Sin clave, el FishDex funciona 100 % offline eligiendo de la lista.")
+                }
+
                 // MARK: - Dashcam Pre-buffer
                 Section {
                     Picker("Segundos previos", selection: $settings.preBufferSeconds) {
                         ForEach(FishCamSettings.preBufferOptions, id: \.self) { sec in
-                            Text(sec == 0 ? "Desactivado (0 s)" : "\(sec) segundos").tag(sec)
+                            Text(sec == 0 ? "0 s" : "\(sec) s").tag(sec)
                         }
                     }
                     .pickerStyle(.segmented)
                 } header: {
                     Label("Modo Dashcam (Pre-grabación)", systemImage: "clock.arrow.circlepath")
                 } footer: {
-                    Text("Cuando digas «\(settings.startPhrase)», FishCam incluirá automáticamente los últimos \(settings.preBufferSeconds) s anteriores al aviso para que nunca te pierdas la picada.")
+                    Text("Al decir «\(settings.startPhrase)», FishCam incluirá automáticamente los últimos \(settings.preBufferSeconds) s anteriores al aviso.")
                 }
 
                 // MARK: - Camera & Video
@@ -57,8 +88,6 @@ struct SettingsView: View {
                     Toggle("Estabilización cinemática", isOn: $settings.stabilizationEnabled)
                 } header: {
                     Label("Cámara y Vídeo", systemImage: "video.fill")
-                } footer: {
-                    Text("1080p a 30 fps con lente 0,5x es el punto óptimo para grabar durante horas en el arnés sin calentar el iPhone.")
                 }
 
                 // MARK: - Offline Voice Commands
@@ -93,7 +122,7 @@ struct SettingsView: View {
                                 .foregroundColor(isOfflineSpeechSupported ? .green : .orange)
                             Text(isOfflineSpeechSupported
                                  ? "Reconocimiento offline en español disponible en este iPhone."
-                                 : "Activa el dictado en español en Ajustes > General > Teclado para usar voz sin cobertura.")
+                                 : "Activa el dictado en español en Ajustes > General > Teclado para uso sin cobertura.")
                                 .font(.footnote)
                                 .foregroundColor(.secondary)
                         }
@@ -116,23 +145,9 @@ struct SettingsView: View {
                     }
                 } header: {
                     Label("Comodidad en Pesca", systemImage: "figure.fishing")
-                } footer: {
-                    Text("El botón de volumen sirve como respaldo si hace mucho viento y también funciona con disparadores Bluetooth de muñeca.")
-                }
-
-                // MARK: - Quick Tips
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        tipRow(icon: "moon.fill", text: "Activa «Modo Arnés» antes de empezar a pescar: apaga los píxeles OLED y bloquea toques por agua o ropa.")
-                        tipRow(icon: "speaker.wave.2.fill", text: "Sube un poco el volumen para oír el pitido de inicio/fin sin mirar el pecho.")
-                        tipRow(icon: "sun.max.fill", text: "Si hace mucho sol y calor, usa 1080p 30 fps o 720p 30 fps para alargar la batería toda la jornada.")
-                    }
-                    .padding(.vertical, 4)
-                } header: {
-                    Label("Consejos rápidos", systemImage: "lightbulb.fill")
                 }
             }
-            .navigationTitle("Ajustes de FishCam")
+            .navigationTitle("Ajustes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -143,19 +158,6 @@ struct SettingsView: View {
                     .fontWeight(.semibold)
                 }
             }
-        }
-        .preferredColorScheme(.dark)
-    }
-
-    private func tipRow(icon: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon)
-                .foregroundColor(.teal)
-                .frame(width: 18)
-                .padding(.top, 2)
-            Text(text)
-                .font(.footnote)
-                .foregroundColor(.secondary)
         }
     }
 }

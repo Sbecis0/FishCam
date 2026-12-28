@@ -1,6 +1,31 @@
 import Foundation
 import AVFoundation
+import SwiftUI
 import Combine
+
+enum AppTheme: String, CaseIterable, Identifiable {
+    case system = "system"
+    case light = "light"
+    case dark = "dark"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .system: return "Automático"
+        case .light: return "Claro"
+        case .dark: return "Oscuro"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
 
 enum LensOption: String, CaseIterable, Identifiable {
     case ultraWide = "0.5x"
@@ -101,8 +126,20 @@ enum RecordingOrientation: String, CaseIterable, Identifiable {
 
 final class FishCamSettings: ObservableObject {
     static let preBufferOptions: [Int] = [0, 5, 10, 15]
-    static let maxClipOptions: [Int] = [120, 300, 600, 0] // 2m, 5m, 10m, unlimited
+    static let maxClipOptions: [Int] = [120, 300, 600, 0]
 
+    @Published var theme: AppTheme {
+        didSet { defaults.set(theme.rawValue, forKey: Keys.theme) }
+    }
+    @Published var anglerName: String {
+        didSet { defaults.set(anglerName, forKey: Keys.anglerName) }
+    }
+    @Published var friendCode: String {
+        didSet { defaults.set(friendCode, forKey: Keys.friendCode) }
+    }
+    @Published var geminiApiKey: String {
+        didSet { defaults.set(geminiApiKey, forKey: Keys.geminiApiKey) }
+    }
     @Published var lens: LensOption {
         didSet { defaults.set(lens.rawValue, forKey: Keys.lens) }
     }
@@ -146,6 +183,10 @@ final class FishCamSettings: ObservableObject {
     private let defaults = UserDefaults.standard
 
     private enum Keys {
+        static let theme = "fishcam.theme"
+        static let anglerName = "fishcam.anglerName"
+        static let friendCode = "fishcam.friendCode"
+        static let geminiApiKey = "fishcam.geminiApiKey"
         static let lens = "fishcam.lens"
         static let quality = "fishcam.quality"
         static let preBufferSeconds = "fishcam.preBufferSeconds"
@@ -163,6 +204,19 @@ final class FishCamSettings: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
+        self.theme = AppTheme(rawValue: d.string(forKey: Keys.theme) ?? "") ?? .system
+        self.anglerName = d.string(forKey: Keys.anglerName) ?? "Pescador"
+
+        if let savedCode = d.string(forKey: Keys.friendCode), !savedCode.isEmpty {
+            self.friendCode = savedCode
+        } else {
+            let randomNum = Int.random(in: 1000...9999)
+            let generated = "#FC-\(randomNum)"
+            d.set(generated, forKey: Keys.friendCode)
+            self.friendCode = generated
+        }
+
+        self.geminiApiKey = d.string(forKey: Keys.geminiApiKey) ?? ""
         self.lens = LensOption(rawValue: d.string(forKey: Keys.lens) ?? "") ?? .ultraWide
         self.quality = VideoQuality(rawValue: d.string(forKey: Keys.quality) ?? "") ?? .hd1080p30
         self.preBufferSeconds = d.object(forKey: Keys.preBufferSeconds) as? Int ?? 10
@@ -188,6 +242,14 @@ final class FishCamSettings: ObservableObject {
 
     func toggleLens() {
         lens = (lens == .ultraWide) ? .wide : .ultraWide
+    }
+
+    func cycleTheme() {
+        switch theme {
+        case .system: theme = .light
+        case .light: theme = .dark
+        case .dark: theme = .system
+        }
     }
 
     static func maxClipLabel(for seconds: Int) -> String {

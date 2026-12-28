@@ -24,6 +24,9 @@ final class DashcamEngine: NSObject, ObservableObject {
     /// Live microphone audio sample buffers forwarded to VoiceCommandService (zero mic contention).
     var onAudioSampleBuffer: ((CMSampleBuffer) -> Void)?
 
+    /// Called on main thread whenever a clip finishes saving to Photos.
+    var onClipSaved: (() -> Void)?
+
     // MARK: - Queues
     private let sessionQueue = DispatchQueue(label: "com.fishcam.session", qos: .userInitiated)
     private let writerQueue = DispatchQueue(label: "com.fishcam.writer", qos: .userInitiated)
@@ -237,7 +240,8 @@ final class DashcamEngine: NSObject, ObservableObject {
             await MainActor.run {
                 self.savedClipsCount += 1
                 self.state = .armed
-                self.showStatus("¡Clip guardado en \(albumName)!")
+                self.onClipSaved?()
+                self.showStatus("Clip guardado en \(albumName)")
             }
         } catch {
             await MainActor.run {
