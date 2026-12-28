@@ -20,10 +20,11 @@ final class VoiceCommandService: ObservableObject {
     var isCurrentlyRecordingProvider: (() -> Bool)?
 
     private let speechRecognizer: SFSpeechRecognizer?
-    private let recognitionQueue = DispatchQueue(label: "com.fishcam.speech", qos: .utility)
+    private let recognitionQueue = DispatchQueue(label: "com.fishcam.speech", qos: .userInitiated)
 
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
+    private var activeCycleID: UUID?
     private var cycleTimer: Timer?
     private var isEnabled: Bool = false
 
@@ -31,7 +32,7 @@ final class VoiceCommandService: ObservableObject {
     private var stopPhrase: String = "parar"
     private var offlineOnly: Bool = true
     private var lastTriggerDate: Date = .distantPast
-    private let triggerCooldown: TimeInterval = 2.5
+    private let triggerCooldown: TimeInterval = 2.0
 
     init() {
         self.speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "es-ES"))
@@ -89,6 +90,7 @@ final class VoiceCommandService: ObservableObject {
             self.tearDownCurrentCycle()
             DispatchQueue.main.async {
                 self.isListening = false
+                self.lastHeardSnippet = ""
                 self.cycleTimer?.invalidate()
                 self.cycleTimer = nil
             }
@@ -116,16 +118,28 @@ final class VoiceCommandService: ObservableObject {
             return
         }
 
+        let cycleID = UUID()
+        self.activeCycleID = cycleID
+
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        request.taskHint = .confirmation
+        request.taskHint = .dictation
+        request.contextualStrings = [
+            startPhrase,
+            stopPhrase,
+            "lo tengo",
+            "la tengo",
+            "picada",
+            "grabar",
+            "parar",
+            "para",
+            "cortar",
+            "detener",
+            "stop"
+        ]
 
         let supportsOffline = recognizer.supportsOnDeviceRecognition
-        if offlineOnly && supportsOffline {
-            request.requiresOnDeviceRecognition = true
-        } else {
-            request.requiresOnDeviceRecognition = false
-        }
+        request.requiresOnDeviceRecognition = (offlineOnly && supportsOffline)
 
         self.recognitionRequest = request
 
@@ -133,30 +147,30 @@ final class VoiceCommandService: ObservableObject {
             self.isOfflineSupported = supportsOffline
             self.isListening = true
             if self.offlineOnly && !supportsOffline {
-                self.statusNote = "Descarga Español en Ajustes > General > Teclado > Dictado para uso 100 % sin cobertura."
+                self.statusNote = "Activa Dictado en español en Ajustes > General > Teclado para uso sin cobertura."
             } else {
                 self.statusNote = nil
             }
-            self.scheduleCycleRestart()
+            self.scheduleCycleRestart(for: cycleID)
         }
 
         self.recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             guard let self else { return }
             self.recognitionQueue.async {
-                guard self.isEnabled else { return }
+                // CRITICAL: Ignore callbacks from previously canceled/superseded recognition cycles!
+                guard self.isEnabled, self.activeCycleID == cycleID else { return }
 
                 if let result {
                     let rawText = result.bestTranscription.formattedString
                     let normalized = Self.normalize(rawText)
 
-                    // Show last ~3 words in UI so user can confirm the mic hears them
                     let tail = rawText.split(separator: " ").suffix(4).joined(separator: " ")
                     DispatchQueue.main.async {
                         self.lastHeardSnippet = tail
                     }
 
                     if self.evaluateTranscript(normalized) {
-                        // Immediately recycle recognition task to clear the matched phrase
+                        // Recycle cleanly to clear the matched command from the transcript
                         self.beginNewRecognitionCycle()
                         return
                     }
@@ -168,9 +182,9 @@ final class VoiceCommandService: ObservableObject {
                 }
 
                 if error != nil {
-                    // Normal on prolonged silence or 60s timeout — seamlessly restart
-                    self.recognitionQueue.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                        guard let self, self.isEnabled else { return }
+                    // Only restart if this cycle is STILL the active cycle (not canceled by us)
+                    self.recognitionQueue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                        guard let self, self.isEnabled, self.activeCycleID == cycleID else { return }
                         self.beginNewRecognitionCycle()
                     }
                 }
@@ -179,19 +193,21 @@ final class VoiceCommandService: ObservableObject {
     }
 
     private func tearDownCurrentCycle() {
+        // Invalidate cycleID FIRST so the canceled task's async error callback is ignored
+        activeCycleID = nil
         recognitionRequest?.endAudio()
         recognitionRequest = nil
         recognitionTask?.cancel()
         recognitionTask = nil
     }
 
-    private func scheduleCycleRestart() {
+    private func scheduleCycleRestart(for cycleID: UUID) {
         cycleTimer?.invalidate()
-        // Restart proactively at 45s to stay well under Apple's 60s recognition task limit
-        cycleTimer = Timer.scheduledTimer(withTimeInterval: 45.0, repeats: false) { [weak self] _ in
+        // Restart proactively at 50s to stay under Apple's 60s continuous recognition cap
+        cycleTimer = Timer.scheduledTimer(withTimeInterval: 50.0, repeats: false) { [weak self] _ in
             guard let self else { return }
             self.recognitionQueue.async {
-                guard self.isEnabled else { return }
+                guard self.isEnabled, self.activeCycleID == cycleID else { return }
                 self.beginNewRecognitionCycle()
             }
         }
@@ -204,15 +220,13 @@ final class VoiceCommandService: ObservableObject {
             return false
         }
 
-        // Only inspect the recent tail of the transcript
         let recentWords = normalizedText.split(separator: " ").suffix(6).joined(separator: " ")
         let isRecording = isCurrentlyRecordingProvider?() ?? false
 
         if !isRecording {
             var startCandidates = [startPhrase]
             if startPhrase == "lo tengo" {
-                startCandidates.append("la tengo")
-                startCandidates.append("tengo uno")
+                startCandidates.append(contentsOf: ["la tengo", "tengo uno", "picada", "grabar", "graba"])
             }
             for phrase in startCandidates where !phrase.isEmpty && recentWords.contains(phrase) {
                 lastTriggerDate = Date()
@@ -224,9 +238,7 @@ final class VoiceCommandService: ObservableObject {
         } else {
             var stopCandidates = [stopPhrase]
             if stopPhrase == "parar" {
-                stopCandidates.append("para de grabar")
-                stopCandidates.append("detener")
-                stopCandidates.append("cortar")
+                stopCandidates.append(contentsOf: ["para", "detener", "cortar", "corta", "stop"])
             }
             for phrase in stopCandidates where !phrase.isEmpty && recentWords.contains(phrase) {
                 lastTriggerDate = Date()

@@ -18,8 +18,8 @@ targets:
       base:
         PRODUCT_NAME: FishCam
         PRODUCT_BUNDLE_IDENTIFIER: com.fishcam.app
-        MARKETING_VERSION: "2.1.0"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "2.1.1"
+        CURRENT_PROJECT_VERSION: "6"
         SWIFT_VERSION: "5.9"
         INFOPLIST_FILE: Sources/Resources/Info.plist
         GENERATE_INFOPLIST_FILE: NO

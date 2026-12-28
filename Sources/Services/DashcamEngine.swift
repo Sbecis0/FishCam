@@ -266,7 +266,7 @@ final class DashcamEngine: NSObject, ObservableObject {
         do {
             try audioSession.setCategory(
                 .playAndRecord,
-                mode: .videoRecording,
+                mode: .default,
                 options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers]
             )
             try audioSession.setActive(true)
